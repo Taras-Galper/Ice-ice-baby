@@ -42,3 +42,7 @@ npm run test:play  # plays the built page in a browser (needs Playwright)
 - `src/main.js`: the game loop and controls
 
 Add `#fps` to the address to see the frame rate. Everything is generated in code; there are no photos or models from elsewhere.
+
+## Online
+
+`npm run build` also writes `web/index.html`, the copy for https://taftaras.com/ice-ice-baby/ with link preview tags. Upload it with `web/preview.jpg` and `web/.htaccess`.
