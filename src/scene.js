@@ -1,12 +1,12 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
-import { FLAVORS, HOLDERS } from './rules.js'
-import { iceMaterial, marbleMaterial, metal } from './materials.js'
+import { FLAVORS, HOLDERS, TOPPINGS } from './rules.js'
+import { marbleMaterial, metal } from './materials.js'
 import { FOOT, RIM, SPOUT, Sundae, holder } from './sundae.js'
 import { Shower } from './shower.js'
 import { Station } from './station.js'
-import { clamp, fbm, lerp, noise, seeded, smooth } from './util.js'
+import { clamp, lerp, seeded, smooth } from './util.js'
 
 // Where the camera looks: centre, size that must fit, tilt in degrees, pixels kept free below for controls
 const VIEWS = {
@@ -45,7 +45,7 @@ export class Shop {
     box(2.6, 0.1, 1.2, 1.4, 5.3, 1.8, '#ffdcae', 14); box(0.1, 2.6, 0.7, 5.6, 2.2, 0.6, '#ffc58a', 7); box(5, 2.6, 0.1, -1.2, 2.9, 5.7, '#fff3e4', 1.7); box(1.1, 3.4, 0.1, 3.4, 2.2, 5.7, '#fff3e4', 4)
     const p = new THREE.PMREMGenerator(this.renderer), env = p.fromScene(room, 0.025).texture
     this.scene.environment = this.back.environment = env; this.scene.environmentIntensity = 0.62; this.back.environmentIntensity = 0.3
-    this.station = new Station(this.renderer, env)
+    this.flavors = new Station(this.renderer, env, FLAVORS); this.toppings = new Station(this.renderer, env, TOPPINGS); this.stations = [this.flavors, this.toppings]
     const key = new THREE.SpotLight('#fff6ea', 58, 14, 0.42, 0.7, 2); key.position.set(-2.7, 4.6, 3.9); key.target.position.set(0, 0.9, 0.2)
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.012; key.shadow.camera.near = 2; key.shadow.camera.far = 10
     const rim = new THREE.DirectionalLight('#ffb673', 1.5); rim.position.set(3, 2.6, -1.8)
@@ -103,18 +103,8 @@ export class Shop {
 
   ingredients() {
     this.spots = {} // id -> { at, r } for the tap targets
-    // Two trays share the front of the counter, cones then flavors. Toppings have their own station.
-    this.trays = [0, 1].map(() => { const g = new THREE.Group(); this.scene.add(g); return g }); this.tray = this.trayAt = -1
-    const steel = metal('#d6d6d3', 0.17)
-    steel.side = THREE.DoubleSide
-    const bowl = (r, h, mat) => {
-      const pts = [[0, 0.004], [0.55, 0.004], [0.62, 0.02], [0.84, 0.4], [0.96, 0.86], [0.985, 0.97], [1.05, 1], [1.055, 0.97], [1, 0.9], [0.93, 0.8], [0.8, 0.4], [0.58, 0.08], [0, 0.08]]
-      const m = new THREE.Mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(p[0] * r, p[1] * h))).getPoints(70), 72), mat)
-      const p = m.geometry.attributes.position, c = [] // metal near the counter sees mostly its own shadow
-      for (let i = 0; i < p.count; i++) { const k = 0.22 + 0.78 * smooth(0, h * 0.75, p.getY(i)); c.push(k, k, k) }
-      m.geometry.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); mat.vertexColors = true
-      m.castShadow = m.receiveShadow = true; return m
-    }
+    // Cones wait on the counter. Flavors and toppings have stations of their own.
+    this.trays = [0].map(() => { const g = new THREE.Group(); this.scene.add(g); return g }); this.tray = this.trayAt = -1
     const halo = r => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 12, 80), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd58c').multiplyScalar(2.2) })); m.rotation.x = Math.PI / 2; m.visible = false; return m }
     const place = (tray, id, x, z, r, h, group) => { group.position.set(x, 0, z); const ring = halo(r * 1.09); ring.position.y = h; group.add(ring); this.trays[tray].add(group); this.spots[id] = { at: new THREE.Vector3(x, h, z), r: r * 1.1, ring, group } }
 
@@ -123,47 +113,35 @@ export class Shop {
       m.scale.setScalar(k); if (down) m.rotation.x = Math.PI; m.position.y = down ? 0.012 : FOOT[t.id] * k; m.rotation.y = i * 1.3; g.add(m)
       place(0, t.id, (i - 1.5) * 0.475, 1.16, 0.2, 0.012, g)
     })
-    FLAVORS.forEach((f, i) => {
-      const g = new THREE.Group(), r = 0.212, ice = new THREE.Mesh(this.mound(r * 0.95, i), iceMaterial([f.id]))
-      ice.position.y = 0.125; ice.receiveShadow = ice.castShadow = true
-      g.add(bowl(r, 0.17, steel), ice); place(1, f.id, (i % 4 - 1.5) * (i < 4 ? 0.47 : 0.438), i < 4 ? 0.8 : 1.5, r, 0.17, g)
-    })
-  }
-  mound(r, seed) { // ice cream worked into a bowl with a spatula
-    const A = 110, V = 46, pos = [], info = [], idx = []
-    const lift = (x, z) => {
-      const d = Math.hypot(x, z), a = Math.atan2(z, x), sw = d * 15 - a * 2 + seed * 1.7
-      return 0.085 * Math.max(0, 1 - d * d) ** 0.8 + 0.02 * Math.sin(sw) * smooth(1, 0.75, d) * smooth(0, 0.2, d) + (fbm(x * 4 + seed * 9 + 20, z * 4 + 9) - 0.47) * 0.055 * smooth(1, 0.8, d)
-    }
-    for (let i = 0; i <= V; i++) for (let j = 0; j <= A; j++) {
-      const d = i / V, a = j / A * 6.283185, x = d * Math.cos(a), z = d * Math.sin(a), y = lift(x, z)
-      let around = 0; for (let k = 0; k < 6; k++) around += lift(clamp(x + 0.13 * Math.cos(k), -0.7, 0.7), clamp(z + 0.13 * Math.sin(k), -0.7, 0.7)) / 6
-      pos.push(x * r, y, z * r); info.push(-1, clamp(0.92 + (y - around) * 14, 0.45, 1) * smooth(1.04, 0.86, d) , 0)
-    }
-    for (let i = 0; i < V; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; idx.push(a, a + 1, b, a + 1, b + 1, b) }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aRest', g.attributes.position); g.setAttribute('aI', new THREE.Float32BufferAttribute(info, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
   }
 
   /** 0: open for business. 0.35: a miss. 1 to 3: the shop's lights going out, down to one lamp. */
   dim(level, cut = false) { this.moodTo = level; if (cut) { this.mood = level; this.sweep = 9 } }
-  /** Bring out 0 cones, 1 flavors or 2 the topping station; -1 and 3 clear the counter. */
-  serve(i, cut = false) { 
-    this.tray = i; if (cut) this.trayAt = i; this.slide(); this.station.openTo = i === 2 ? 1 : 0; if (cut) this.station.open = this.station.openTo
-    if (i === 2 && this.to !== VIEWS.top) this.look('top'); else if (i !== 2 && this.to === VIEWS.top) this.look('make')
+  /** Bring out 0 cones, 1 the flavors or 2 the toppings; -1 and 3 clear the counter. */
+  serve(i, cut = false) {
+    this.tray = i; if (cut) this.trayAt = i; this.slide()
+    // Toppings slide up over the flavors, which leave once they are covered.
+    this.flavors.openTo = i === 1 || (i === 2 && !cut && this.flavors.open > 0) ? 1 : 0; this.toppings.openTo = i === 2 ? 1 : 0
+    if (cut) for (const s of this.stations) s.open = s.openTo
+    const top = i === 1 || i === 2
+    if (top && this.to !== VIEWS.top) this.look('top'); else if (!top && this.to === VIEWS.top) this.look('make')
   }
   /** Mark what has been chosen. */
-  mark(id, on) { const w = this.station.wells[id], ring = (w ?? this.spots[id]).ring; if (ring.visible !== on) { ring.visible = on; if (w) this.station.stale = true } }
-  get settled() { return this.trayAt === this.tray && this.station.open === this.station.openTo }
+  mark(id, on) { const s = this.stationOf(id), ring = (s?.wells[id] ?? this.spots[id]).ring; if (ring.visible !== on) { ring.visible = on; if (s) s.stale = true } }
+  stationOf(id) { return this.stations.find(s => s.wells[id]) }
+  get settled() { return this.trayAt === this.tray && this.stations.every(s => s.open === s.openTo) }
   slide() { this.trays.forEach((g, i) => { g.position.x = (i - this.trayAt) * 5.4; g.visible = Math.abs(i - this.trayAt) < 0.98 }) }
   look(name, cut = false) { this.from = { ...this.now }; this.to = VIEWS[name]; this.blend = cut ? 1 : 0; if (cut) this.now = { ...this.to }; this.stale = true }
   resize(w, h, ratio) {
     this.w = w; this.h = h; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false)
     const bh = 300, bw = Math.max(1, Math.round(bh * w / h)); for (const t of this.rt) t.setSize(bw, bh)
-    this.station.resize(w, h, ratio); VIEWS.top.pad = this.station.tall; if (this.to === VIEWS.top) this.now.pad = this.station.tall
+    for (const s of this.stations) s.resize(w, h, ratio)
+    VIEWS.top.pad = this.toppings.tall; if (this.to === VIEWS.top) this.now.pad = this.toppings.tall
     this.stale = true
   }
   step(dt) {
-    this.time += dt; this.station.step(dt)
+    this.time += dt; for (const s of this.stations) s.step(dt)
+    if (this.tray === 2 && this.toppings.open === 1) this.flavors.open = this.flavors.openTo = 0
     if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / 0.75); const t = smooth(0, 1, this.blend)
       for (const k in this.to) this.now[k] = lerp(this.from[k], this.to[k], t)
@@ -188,7 +166,7 @@ export class Shop {
   }
   /** Screen position and size of a bowl, for its button. */
   locate(id) {
-    if (this.station.wells[id]) return this.station.locate(id)
+    const station = this.stationOf(id); if (station) return station.locate(id)
     const s = this.spots[id], p = s.at.clone().project(this.camera), e = s.at.clone(); e.x += s.r; // where it rests, even mid-slide
     e.project(this.camera)
     return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h, r: Math.abs(e.x - p.x) / 2 * this.w, drop: Math.abs(e.x - p.x) / 2 * this.w * 0.62 }
@@ -204,6 +182,6 @@ export class Shop {
       u.t.value = b.texture; u.d.value.set(0, tex); r.setRenderTarget(a); q.render(r)
       r.setRenderTarget(null); this.stale = false; r.shadowMap.needsUpdate = keep
     }
-    r.render(this.scene, this.camera); this.station.draw()
+    r.render(this.scene, this.camera); for (const s of this.stations) s.draw()
   }
 }

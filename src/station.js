@@ -1,17 +1,34 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
-import { TOPPINGS } from './rules.js'
-import { metal, steelMaterial } from './materials.js'
+import { iceMaterial, metal, steelMaterial } from './materials.js'
 import { dry } from './sundae.js'
-import { clamp, seeded, smooth } from './util.js'
+import { clamp, fbm, seeded, smooth } from './util.js'
 
 const R = 0.2, COLS = 4, FOV = 24 // a well's radius in scene units; everything else follows from it
 const lathe = (pts, n = 96) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0] * R, p[1] * R)), n)
 
-/** The topping station: eight wells sunk in brushed steel, seen from straight above. Drawn once, then reused until something changes. */
+/** Ice cream worked round a tub with a spatula, folded into a peak in the middle. */
+function tub(r, seed) {
+  const A = 150, V = 64, pos = [], info = [], idx = [], way = seed % 2 ? 1 : -1, turn = seed * 1.7
+  const lift = (x, z) => {
+    const d = Math.hypot(x, z), a = Math.atan2(z, x) * way, w = 0.5 + 0.5 * Math.sin(d * 13 - a * 2 + turn + (fbm(x * 2 + seed * 5 + 20, z * 2 + 9) - 0.5) * 5)
+    return 0.05 * (1 - d * d) + 0.034 * (1 - (1 - w) ** 1.8) * smooth(1, 0.8, d) * smooth(0, 0.22, d) + 0.03 * smooth(0.3, 0, d) + (fbm(x * 5 + seed * 9 + 20, z * 5 + 9) - 0.47) * 0.03 * smooth(1, 0.85, d)
+  }
+  for (let i = 0; i <= V; i++) for (let j = 0; j <= A; j++) {
+    const d = i / V, a = j / A * 6.283185, x = d * Math.cos(a), z = d * Math.sin(a), y = lift(x, z)
+    let around = 0; for (let k = 0; k < 6; k++) around += lift(clamp(x + 0.12 * Math.cos(k * 1.047), -0.7, 0.7), clamp(z + 0.12 * Math.sin(k * 1.047), -0.7, 0.7)) / 6
+    pos.push(x * r, y, z * r); info.push(-1, clamp(0.94 + (y - around) * 16, 0.5, 1) * smooth(1.05, 0.88, d), 0)
+  }
+  for (let i = 0; i < V; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; idx.push(a, a + 1, b, a + 1, b + 1, b) }
+  const g = new THREE.BufferGeometry(), at = new THREE.Float32BufferAttribute(pos, 3)
+  g.setAttribute('position', at); g.setAttribute('aRest', at); g.setAttribute('aI', new THREE.Float32BufferAttribute(info, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
+}
+
+/** A station of flavors or toppings: eight wells sunk in brushed steel, seen from straight above. Drawn once, then reused until something changes. */
 export class Station {
-  constructor(renderer, environment) {
+  constructor(renderer, environment, items) {
+    this.items = items
     this.renderer = renderer; this.scene = new THREE.Scene(); this.scene.environment = environment; this.scene.environmentIntensity = 0.75
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40); this.camera.up.set(0, 0, -1)
     this.open = this.openTo = 0; this.wells = {}
@@ -21,7 +38,7 @@ export class Station {
     this.scene.add(key, key.target)
     this.steel = steelMaterial(); this.panel = new THREE.Mesh(new THREE.BufferGeometry(), this.steel); this.panel.receiveShadow = true; this.scene.add(this.panel)
     this.edge = new THREE.Mesh(new RoundedBoxGeometry(40, 0.07, 0.05, 4, 0.024), metal('#dcdcd8', 0.16)); this.edge.castShadow = true; this.scene.add(this.edge)
-    TOPPINGS.forEach((t, i) => this.scene.add(this.well(t, i)))
+    items.forEach((t, i) => this.scene.add(this.well(t, i)))
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 })
     this.quad = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: this.rt.texture, depthTest: false, depthWrite: false }))
     this.stale = true
@@ -34,6 +51,7 @@ export class Station {
     add(lathe([[1.11, 0], [1.112, 0.05], [1.09, 0.1], [1.05, 0.12], [1.01, 0.1], [0.99, 0.05], [0.98, -0.1], [0.94, -0.6], [0.8, -0.8], [0, -0.8]]), t.sauce ? this.china : this.rim)
     const d = dry()[t.id]
     if (d) this.pile(g, d, i)
+    else if (t.fleck) add(tub(R * 0.975, i), iceMaterial([t.id])).position.y = -0.16 * R
     else {
       const pool = new THREE.RingGeometry(0.0001, R * 0.985, 128, 90), p = pool.attributes.position
       for (let k = 0; k < p.count; k++) { // a slow ribbon folded into the middle
@@ -77,7 +95,7 @@ export class Station {
     const cell = Math.min((w - 12) / COLS, 122), size = Math.min(cell * 0.86, h * 0.118), bar = h <= 760 ? 86 : 96, row = size + 31
     this.w = w; this.h = h; this.size = size; this.tall = Math.round(19 + row * 2 + bar); this.at = {}
     const unit = size / (R * 2.24), P = this.tall // pixels per scene unit
-    TOPPINGS.forEach((t, i) => {
+    this.items.forEach((t, i) => {
       const x = w / 2 + (i % COLS - (COLS - 1) / 2) * cell, y = 19 + size / 2 + Math.floor(i / COLS) * row
       this.at[t.id] = { x, y }; this.wells[t.id].group.position.set((x - w / 2) / unit, 0, (y - P / 2) / unit)
     })
@@ -87,16 +105,18 @@ export class Station {
     this.edge.position.set(0, 0.02, -hh + 0.02)
     this.camera.aspect = w / P; this.camera.position.set(0, hh / Math.tan(FOV / 2 * Math.PI / 180), 0); this.camera.lookAt(0, 0, 0); this.camera.updateProjectionMatrix()
     this.rt.setSize(Math.round(w * ratio), Math.round(P * ratio)); this.stale = true
+    if (!this.warm) { this.warm = true; this.paint() } // so the first slide up does not wait for shaders
   }
   locate(id) { const a = this.at[id]; return { x: a.x, y: this.h - this.tall + a.y, r: this.size / 2, drop: this.size / 2 + 4 } }
   step(dt) { const gap = this.openTo - this.open; if (gap) this.open = Math.abs(gap) < 0.003 ? this.openTo : this.open + gap * Math.min(1, dt * 11) }
+  paint() {
+    const r = this.renderer
+    const keep = r.shadowMap.needsUpdate; r.shadowMap.needsUpdate = true
+    r.setRenderTarget(this.rt); r.render(this.scene, this.camera); r.setRenderTarget(null); r.shadowMap.needsUpdate = keep; this.stale = false
+  }
   draw() {
     if (this.open <= 0) return
-    const r = this.renderer
-    if (this.stale) {
-      const keep = r.shadowMap.needsUpdate; r.shadowMap.needsUpdate = true
-      r.setRenderTarget(this.rt); r.render(this.scene, this.camera); r.setRenderTarget(null); r.shadowMap.needsUpdate = keep; this.stale = false
-    }
+    const r = this.renderer; if (this.stale) this.paint()
     const auto = r.autoClear, y = -Math.round(this.tall * (1 - clamp(this.open)))
     r.autoClear = false; r.setViewport(0, y, this.w, this.tall); this.quad.render(r); r.setViewport(0, 0, this.w, this.h); r.autoClear = auto
   }
