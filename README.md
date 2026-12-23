@@ -49,4 +49,4 @@ Add `#fps` to the address to see the frame rate. Everything is generated in code
 
 ## Film
 
-`film/film.mjs` films a 12 second square clip of the real game, frame by frame, with the game's own sounds. The orders are chosen, the taps are scripted and most steps run faster than real play (see `WARP`).
+`film/film.mjs` films a square clip (`CUT=short` for 12 seconds, `CUT=long` for 16) of the real game, frame by frame, with the game's own sounds. The orders are chosen, the taps are scripted and most steps run faster than real play (see `warp`).
