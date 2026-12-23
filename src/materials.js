@@ -11,7 +11,7 @@ float n3(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
             mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
 vec3 bumpBy(vec3 n, vec3 p, float h){ // tilt the normal by the screen-space slope of h
  vec3 sx=dFdx(p), sy=dFdy(p); vec3 r1=cross(sy,n), r2=cross(n,sx); float d=dot(sx,r1);
- vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(abs(d)*n-g); }
+ vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2); vec3 t=abs(d)*n-g; float l=length(t); return l>1e-12?t/l:n; }
 `
 
 /** Soft-serve. Geometry carries aI = (flavor side, openness to light, groove depth). */
@@ -52,24 +52,28 @@ varying vec3 vI; varying vec3 vO; uniform vec3 uA,uB,uFA,uFB; uniform vec2 uFl; 
   return m
 }
 
-/** Chocolate sauce: the swirl's own surface, puffed out wherever sauce has flowed. */
-export function sauceMaterial() {
-  const m = new THREE.MeshPhysicalMaterial({ color: '#2b1109', roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.1, alphaToCoverage: true })
-  const u = m.userData.u = { uTop: { value: 1 }, uTall: { value: 1 }, uFlow: { value: 0 } }
+/** Sauce: the swirl's own surface, puffed out wherever sauce has flowed. */
+export function sauceMaterial(color, phase, lift) {
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.1, alphaToCoverage: true })
+  const u = m.userData.u = { uTop: { value: 1 }, uTall: { value: 1 }, uFlow: { value: 0 }, uPhase: { value: phase }, uLift: { value: lift } }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
-    const mask = `uniform float uTop,uTall,uFlow; varying vec3 vO; varying vec3 vI;
-float sauceEdge(vec3 p){ float a=atan(p.z,p.x);
+    const mask = `uniform float uTop,uTall,uFlow,uPhase,uLift; varying vec3 vO; varying vec3 vI;
+float sauceEdge(vec3 p){ float a=atan(p.z,p.x)+uPhase;
  float l=.5+.1*sin(a*3.+1.1)+.11*sin(a*5.+4.)+.13*sin(a*9.+.6)+.05*sin(a*14.);
  return p.y-(uTop-uFlow*max(.3,l)*uTall*1.08); }`
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 aI;${mask}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
  vI=aI; vO=position; float e=sauceEdge(position);
- transformed+=normal*(.013*sqrt(clamp(e/.05,0.,1.))+aI.z*.75*clamp(e/.06,0.,1.)+.0015)*clamp((uTop-position.y)/.05,.05,1.);`)
+ vec4 at=modelViewMatrix*vec4(position,1.); // thin out where the surface turns away, or far-side drips peek past the outline
+ float toward=smoothstep(-.05,.45,dot(normalize(normalMatrix*normal),normalize(-at.xyz)));
+ transformed+=normal*toward*(.013*sqrt(clamp(e/.05,0.,1.))+aI.z*.75*clamp(e/.06,0.,1.)+.0015+uLift*step(0.,e))*clamp((uTop-position.y)/.05,.05,1.);`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${mask}${GLSL_NOISE}`)
       .replace('#include <color_fragment>', ' float e=sauceEdge(vO)+(n3(vO*22.)-.5)*.03; float edge=clamp(e/max(fwidth(e),1e-4)+.5,0.,1.); if(edge<=0.||uFlow<=0.) discard; diffuseColor.a=edge;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
- normal=bumpBy(normal,-vViewPosition,.013*smoothstep(-.01,.05,e));`)
+ float facing=abs(dot(normal,normalize(vViewPosition))); // screen-space slopes run wild where the surface turns away
+ vec3 bumped=bumpBy(normal,-vViewPosition,.013*smoothstep(-.01,.05,e)); if(facing>.3) normal=normalize(mix(normal,bumped,smoothstep(.3,.6,facing)));
+ float away=dot(normal,normalize(vViewPosition)); normal=normalize(normal+normalize(vViewPosition)*max(0.,.3-away));`)
       .replace('#include <opaque_fragment>', ` outgoingLight*=mix(.25,1.,vI.y);
  #include <opaque_fragment>`)
   }
@@ -113,6 +117,31 @@ export function waffleMaterial(sinHalf, slant) {
   return new THREE.MeshPhysicalMaterial({ map, bumpMap: data, bumpScale: 1.6, roughnessMap: data, roughness: 1, sheen: 0.25, sheenColor: new THREE.Color('#ffc27a'), envMapIntensity: 0.6, side: THREE.DoubleSide })
 }
 
+/** Squares pressed into a plain wafer cone; u runs round it, y down from the rim. */
+export const waferHeight = (u, y) => {
+  const line = v => { const f = Math.abs(v - Math.round(v)); return 1 - smooth(0.05, 0.16, f) }
+  if (y > -0.05) return 0.9
+  return y > -0.29 ? Math.max(line(u * 28), line((y + 0.05) / 0.12)) : y < -0.35 ? Math.max(line(u * 16), line((y + 0.35) / 0.115)) : 0.9
+}
+export function waferMaterial(tall) {
+  const { map, data } = canvasPair(1024, 512, (u, v) => {
+    const y = -tall * (1 - v), h = waferHeight(u, -tall * v), x = Math.cos(u * 6.2832) * 3, z = Math.sin(u * 6.2832) * 3, g = noise(u * 480, v * 260)
+    let c = mix3([232, 186, 118], [216, 160, 88], clamp((1 - h) * 0.5 + (fbm(x + 5, z + v * 3) - 0.47) * 1.6))
+    c = mix3(c, [176, 112, 52], clamp(smooth(0.035, 0, v) * 0.5 + smooth(0.6, 0.75, fbm(x * 2, z * 2 + v * 5)) * 0.4))
+    const s = 0.95 + g * 0.08; return [c[0] * s, c[1] * s, c[2] * s, clamp(0.4 + h * 0.3 + g * 0.18), 0.7 + g * 0.2]
+  })
+  map.flipY = data.flipY = false; map.wrapS = data.wrapS = THREE.RepeatWrapping
+  return new THREE.MeshPhysicalMaterial({ map, bumpMap: data, bumpScale: 1.2, roughnessMap: data, roughness: 1, envMapIntensity: 0.6, side: THREE.DoubleSide })
+}
+/** Coated paper with printed stripes. */
+export function paperMaterial() {
+  const { map, data } = canvasPair(1024, 64, (u, v) => {
+    const f = Math.abs(((u * 22) % 1) - 0.5), red = 1 - smooth(0.235, 0.25, f), g = noise(u * 300, v * 40), seam = 1 - 0.18 * smooth(0.003, 0, Math.abs(u - 0.62))
+    const c = mix3([246, 239, 226], [196, 48, 42], red); return [c[0] * seam, c[1] * seam, c[2] * seam, 0.5, 0.36 + g * 0.12]
+  })
+  map.wrapS = data.wrapS = THREE.RepeatWrapping
+  return new THREE.MeshPhysicalMaterial({ map, roughnessMap: data, roughness: 1, clearcoat: 0.25, clearcoatRoughness: 0.35, envMapIntensity: 0.7 })
+}
 export function marbleMaterial() {
   const { map, data } = canvasPair(1024, 1024, (u, v) => {
     const x = u * 5, y = v * 5, wx = fbm(x + 3, y + 8, 5) * 2.4, wy = fbm(x + 30, y + 1, 5) * 2.4

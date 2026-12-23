@@ -19,7 +19,7 @@ const press = async () => { const r = await p.locator('#go').boundingBox(); awai
 const names = await get(() => Object.fromEntries([...document.querySelectorAll('#bowls button')].map((b, i) => [Object.keys(scene3d.shop.spots)[i], b.textContent])))
 const toMake = async () => { await run((await state()).order.look + 0.1); await run(0.8); assert.equal((await state()).phase, 'make'); await draw() }
 const copy = async o => {
-  for (const f of o.flavors) await tap(names[f])
+  await tap(names[o.holder]); for (const f of o.flavors) await tap(names[f])
   await press(); await run(0.3); await get(() => { const s = scene3d.state; while (s.p < s.order.height - 0.012) scene3d.step(0.05) }); await p.mouse.up(); await run(0.6)
   for (const t of o.toppings) await tap(names[t])
   await run(0.3)
@@ -29,9 +29,10 @@ await tap('Open the shop'); assert.equal((await state()).phase, 'show')
 await toMake()
 if (part === 'rounds') {
 // guard rails
-await tap('Nuts'); assert.match(await p.textContent('#say'), /Pour first/)
+assert.equal(await p.locator('#bowls button:visible').count(), 4)
 await press(); await p.mouse.up(); assert.equal((await state()).pour, 'none')
-await tap('Vanilla'); await press(); await run(0.1); await p.mouse.up(); assert.equal((await state()).pour, 'none', 'a quick tap wastes nothing')
+await tap('Cup'); assert.equal(await p.locator('#bowls button:visible').count(), 8); await run(0.5); await draw()
+await tap('Vanilla'); await press(); await run(0.1); await p.mouse.up(); assert.equal((await state()).pour, 'none', 'a quick tap wastes nothing'); assert.equal((await state()).holder, 'cup')
 await press(); await run(1); await p.mouse.up(); await run(0.6); assert.equal((await state()).pour, 'done'); assert.equal((await state()).phase, 'make', 'letting go must not serve')
 await tap('Start this cone over'); assert.equal((await state()).pour, 'none')
 // three exact copies in a row
@@ -43,15 +44,15 @@ for (let n = 1; n <= 3; n++) {
 }
 } else {
 // holding on past the top stops by itself
-await tap('Chocolate'); await press(); await run(6); let s = await state(); assert.equal(s.p, 1); assert.equal(s.pour, 'done'); assert.equal(s.phase, 'make'); await p.mouse.up(); assert.equal((await state()).phase, 'make')
+await tap('Wafer'); await tap('Chocolate'); await press(); await run(6); let s = await state(); assert.equal(s.p, 1); assert.equal(s.pour, 'done'); assert.equal(s.phase, 'make'); await p.mouse.up(); assert.equal((await state()).phase, 'make')
 await tap('Serve it'); await run(0.5); await tap('Next order')
 // customers left waiting end the game
-for (let i = 0; i < 4 && (await state()).phase !== 'over'; i++) { await toMake(); await run(26, 0.1); if ((await state()).phase === 'judge') { await run(0.5); await tap('Next order') } }
+for (let i = 0; i < 4 && (await state()).phase !== 'over'; i++) { await toMake(); await run(30, 0.1); if ((await state()).phase === 'judge') { await run(0.5); await tap('Next order') } }
 s = await state(); assert.equal(s.phase, 'over'); assert.equal(s.lives, 0)
 const best = await get(() => +localStorage.getItem('ice-best')); assert.equal(best, s.score)
 await run(0.5); await tap('Open again'); s = await state(); assert.deepEqual([s.score, s.lives, s.n, s.phase], [0, 3, 1, 'show'])
 // time out in the middle of a pour: it is served as it stands
-await toMake(); await tap('Vanilla'); await run(24); await press(); await run(2); s = await state(); assert.equal(s.phase, 'judge'); assert.ok(s.last.made.height > 0); await p.mouse.up()
+await toMake(); await tap('Waffle'); await tap('Vanilla'); await run(28); await press(); await run(2); s = await state(); assert.equal(s.phase, 'judge'); assert.ok(s.last.made.height > 0); await p.mouse.up()
 }
 console.log('shape() ms', await get(() => { const t = performance.now(); for (let i = 0; i < 40; i++) scene3d.shop.mine.swirl.shape(0.7, 1); return ((performance.now() - t) / 40).toFixed(1) }))
 assert.deepEqual(errors, []); console.log(part + ': played through, no errors'); await b.close(); process.exit()

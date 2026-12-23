@@ -8,14 +8,17 @@ Play it: open `dist/index.html`. It is one file and needs no network.
 
 | Part of the match | Weight |
 |---|---|
-| Flavors (wrong extras count against you) | 45 |
-| Toppings (left out of the sum when an order has none and you add none) | 30 |
-| Pour height | 25 |
+| Cone or cup | 15 |
+| Flavors (wrong extras count against you) | 40 |
+| Toppings (left out of the sum when an order has none and you add none) | 25 |
+| Pour height | 20 |
 
 - Points are `1000 × match²`: 60% earns 360, 90% earns 810, and 100% earns 1,000 plus 500.
 - Speed adds up to 100. Orders of 90% or more in a row multiply the points, up to ×3.
 - An order below 50% is a miss. Three misses close the shop.
-- Orders get harder: more flavors and toppings, less time to look and to pour.
+- Orders get harder: more flavors and toppings, less time to look and to pour. Lookalike flavors (vanilla and banana, strawberry and cherry, pistachio and mint chip, chocolate and coffee) join at the fourth order.
+
+The menu: 4 cones and cups, 8 flavors, 5 dry toppings, 3 sauces.
 
 All of this lives in `src/rules.js`.
 
@@ -28,7 +31,7 @@ npm test           # rules
 npm run test:play  # plays the built page in a browser (needs Playwright)
 ```
 
-- `src/sundae.js`: the cone, the soft-serve rope and the toppings
+- `src/sundae.js`: the cones and cup, the soft-serve rope and the toppings
 - `src/materials.js`: ice cream, sauce, waffle and marble surfaces
 - `src/scene.js`: the shop, lights and camera
 - `src/main.js`: the game loop and controls
