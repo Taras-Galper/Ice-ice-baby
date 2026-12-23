@@ -50,12 +50,12 @@ await tap('Wafer'); await tap('Chocolate'); await press(); await run(6); let s =
 await serve(); await run(0.4); await p.mouse.click(180, 300); assert.equal((await state()).phase, 'judge', 'a tap skips'); await run(0.5); await tap('Next order')
 assert.equal(await get(() => scene3d.shop.shower.bits.length + !!scene3d.shop.mine.flopping), 0, 'swept up for the next order')
 // customers left waiting end the game
-for (let i = 0; i < 4 && (await state()).phase !== 'over'; i++) { await toMake(); await run(30, 0.1); await ticket(); if ((await state()).phase === 'judge') { await run(0.5); await tap('Next order') } }
+for (let i = 0; i < 4 && (await state()).phase !== 'over'; i++) { await toMake(); await run((await state()).order.patience + 0.1, 0.1); await ticket(); if ((await state()).phase === 'judge') { await run(0.5); await tap('Next order') } }
 s = await state(); assert.equal(s.phase, 'over'); assert.equal(s.lives, 0)
 const best = await get(() => +localStorage.getItem('ice-best')); assert.equal(best, s.score)
 await run(0.5); await tap('Open again'); s = await state(); assert.deepEqual([s.score, s.lives, s.n, s.phase], [0, 3, 1, 'show'])
 // time out in the middle of a pour: it is served as it stands
-await toMake(); await tap('Waffle'); await tap('Vanilla'); await run(28); await press(); await run(2); s = await state(); assert.equal(s.phase, 'reveal'); assert.ok(s.last.made.height > 0); await p.mouse.up(); await ticket()
+await toMake(); await tap('Waffle'); await tap('Vanilla'); await run((await state()).order.patience - 1.2); await press(); await run(2); s = await state(); assert.equal(s.phase, 'reveal'); assert.ok(s.last.made.height > 0); await p.mouse.up(); await ticket()
 // a miss: the ice cream ends up on the counter
 await run(1); await tap('Next order'); await toMake()
 const { order } = await state(); await tap(names[Object.keys(names).slice(0, 4).find(h => h !== order.holder)]); await tap(names[Object.keys(names).slice(4, 12).find(f => !order.flavors.includes(f))]); await press(); await run(1.4); await p.mouse.up(); await run(0.6); await tap('Nuts'); await serve(); await run(6)

@@ -1,4 +1,4 @@
-import { FLAVORS, HOLDERS, LIVES, MAX_FLAVORS, PASS, TOPPINGS, makeOrder, match, points } from './rules.js'
+import { FLAVORS, HOLDERS, LIVES, MAX_FLAVORS, TOPPINGS, makeOrder, match, passMark, points } from './rules.js'
 import { Shop } from './scene.js'
 import { play, pouring, setSound, wake } from './sound.js'
 import { clamp, lerp, smooth } from './util.js'
@@ -44,7 +44,7 @@ function refresh() {
 function newOrder() {
   s.n++; s.order = makeOrder(s.n); s.tick = s.lamps = 0; s.record = false; empty(); shop.shower.clear(); shop.dim(0, true)
   shop.serve(-1, true); theirs.show(s.order); theirs.root.visible = true; theirs.root.position.x = 0; mine.root.visible = false; shop.dirty()
-  shop.look('show'); phase('show'); say('Remember this one'); refresh()
+  shop.look('show'); phase('show'); say(s.n > 1 && s.order.pass > passMark(s.n - 1) ? `Pickier now: match ${s.order.pass}%` : 'Remember this one'); refresh()
 }
 function empty() { s.holder = null; s.flavors = []; s.pour = 'none'; s.p = s.drop = s.tip = 0; s.held = false; shop.lever = 0; pouring(false); mine.clear(); shop.dirty() }
 function pickHolder(id) {
@@ -84,10 +84,10 @@ function serve(late = false) {
   s.held = false; shop.lever = 0; pouring(false)
   if (made.height && s.tip < 1) { mine.pour(s.flavors, s.p, 1); s.tip = 1 } else if (!made.height) { mine.clear(); mine.hold(s.holder) }
   const r = match(s.order, made); s.streak = r.percent >= 90 ? s.streak + 1 : 0
-  const pts = points(r.percent, late ? 0 : clamp(s.left), s.streak), miss = r.percent < PASS
+  const pts = points(r.percent, late ? 0 : clamp(s.left), s.streak, s.order.pass), miss = r.percent < s.order.pass
   const best = saved.get(); s.score += pts.total; if (miss) s.lives--
   s.last = { ...r, points: pts, made, miss }
-  const words = r.percent === 100 ? 'Perfect match' : r.percent >= 90 ? 'So close to perfect' : r.percent >= 70 ? 'They’ll take it' : miss ? (late && !made.height ? 'Too slow, they left' : 'Not what they ordered') : 'Close enough'
+  const words = miss && made.height ? `They wanted ${s.order.pass}%` : r.percent === 100 ? 'Perfect match' : r.percent >= 90 ? 'So close to perfect' : r.percent >= 70 ? 'They’ll take it' : miss ? (late && !made.height ? 'Too slow, they left' : 'Not what they ordered') : 'Close enough'
   $('ticket').querySelector('h2').innerHTML = `<b>${r.percent}%</b><span${r.percent === 100 ? ' class="stamp"' : ''}>${words}</span>`
   const off = Math.abs(r.off), way = r.off > 0 ? 'tall' : 'short'
   const rows = [
@@ -117,7 +117,7 @@ const topOf = c => c.ice.visible ? c.swirl.top : 0.02
 function react() {
   const { percent, miss, made } = s.last, cones = [{ x: -0.47, top: topOf(mine) }, { x: 0.47, top: topOf(theirs) }]
   $('verdict').textContent = percent + '%'; hud(); $('score').lastElementChild.textContent = s.streak > 1 ? `×${s.last.points.times}` : ''
-  s.act = percent === 100 ? 'perfect' : percent >= 90 ? 'great' : miss ? (made.height ? 'flop' : 'empty') : 'fine'
+  s.act = percent === 100 ? 'perfect' : miss ? (made.height ? 'flop' : 'empty') : percent >= 90 ? 'great' : 'fine'
   s.ends = COUNTED + ({ perfect: 2.3, great: 1.5, fine: 0.8, flop: 2.15, empty: 1 })[s.act] + (s.lives <= 0 ? 1.4 : 0)
   if (s.act === 'perfect') { const n = 260 + 40 * s.streak; play.flourish(); if (!calm) { shop.shower.start(n, cones); shop.sweep = 0; play.rain(n) } }
   else if (s.act === 'great') { const n = 50 + 45 * s.streak; play.chime(); if (!calm) { shop.shower.start(n, cones, 0.6); play.rain(n) } }

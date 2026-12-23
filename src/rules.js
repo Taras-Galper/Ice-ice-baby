@@ -28,7 +28,6 @@ export const TOPPINGS = [
   { id: 'berry', name: 'Berry sauce', sauce: '#8a0f22' },
 ]
 export const LIVES = 3
-export const PASS = 50
 export const MAX_FLAVORS = 2
 const WEIGHTS = { holder: 15, flavors: 40, toppings: 25, height: 20 }
 const FREE = 0.04 // height error that still counts as exact
@@ -60,10 +59,10 @@ export function match(order, made) {
 export const multiplier = streak => Math.min(3, 1 + Math.max(0, streak - 1) * 0.5)
 
 /** Points rise with the square of the match, so precision pays. */
-export function points(percent, timeLeft, streak) {
+export function points(percent, timeLeft, streak, pass = 50) {
   const m = percent / 100
   const base = Math.round(1000 * m * m)
-  const speed = percent >= PASS ? Math.round(100 * m * timeLeft) : 0
+  const speed = percent >= pass ? Math.round(100 * m * timeLeft) : 0
   const perfect = percent === 100 ? 500 : 0
   const times = multiplier(streak)
   return { base, speed, perfect, times, total: Math.round((base + speed + perfect) * times) }
@@ -75,17 +74,28 @@ const pick = (list, n, rnd) => {
   return out
 }
 
-/** Order number n (from 1): what is asked, seconds to look, seconds to make it. */
+// [flavors, toppings] for each order. After the opening, five orders repeat; the last of each five is a breather.
+const OPENING = [[1, 0], [1, 1], [2, 0], [2, 1], [1, 2]]
+const ROUND = [[2, 2], [2, 1], [2, 2], [2, 3], [1, 1]]
+/** Customers get pickier: the match an order needs. */
+export const passMark = n => n <= 3 ? 40 : n <= 6 ? 50 : n <= 10 ? 60 : n <= 14 ? 70 : n <= 18 ? 80 : 90
+
+/** Order number n (from 1): what is asked, the match it needs, seconds to look, seconds to make it. */
 export function makeOrder(n, rnd = Math.random) {
-  const [f, t] = [[1, 0], [1, 1], [2, 0], [2, 1], [1, 2], [2, 2]][n - 1] ?? [rnd() < 0.85 ? 2 : 1, 1 + Math.floor(rnd() * 3)]
+  const [f, t] = OPENING[n - 1] ?? ROUND[(n - 6) % 5]
   const dry = TOPPINGS.filter(x => !x.sauce), wet = TOPPINGS.filter(x => x.sauce)
   const poured = t && rnd() < 0.55 ? 1 : 0 // one sauce at most: two would hide each other
+  let flavors = pick(n < 4 ? FLAVORS.slice(0, EASY_FLAVORS) : FLAVORS, f, rnd) // lookalikes join at the fourth order
+  if (f === 2 && n > 10 && rnd() < 0.3) { const i = Math.floor(rnd() * EASY_FLAVORS); flavors = [FLAVORS[i].id, FLAVORS[i + EASY_FLAVORS].id] } // later, both of a pair at once
+  const height = n <= 3 ? 0.35 + 0.5 * rnd() : 0.25 + 0.7 * rnd()
+  // Time follows the order: more to see or a taller pour gets longer, while the pace itself quickens.
+  const late = Math.min(1, (n - 1) / 15), ease = late ** 0.55
+  const work = 1.2 + 1.1 * f + (0.7 + 4.6 * height) + 1.2 * t
   return {
-    holder: pick(HOLDERS, 1, rnd)[0],
-    flavors: pick(n < 4 ? FLAVORS.slice(0, EASY_FLAVORS) : FLAVORS, f, rnd), // lookalikes join at the fourth order
+    holder: pick(HOLDERS, 1, rnd)[0], flavors, height,
     toppings: [...pick(dry, t - poured, rnd), ...pick(wet, poured, rnd)],
-    height: 0.25 + 0.7 * rnd(),
-    look: Math.max(1.5, 4 - (n - 1) * 0.25),
-    patience: Math.max(14, 29 - (n - 1)),
+    pass: passMark(n),
+    look: 1 + (2 + f + t) * (1 - 0.83 * ease),
+    patience: 4 + work * (2.4 - 1.2 * ease),
   }
 }

@@ -15,14 +15,14 @@ Play it: open `dist/index.html`. It is one file and needs no network.
 
 - Points are `1000 × match²`: 60% earns 360, 90% earns 810, and 100% earns 1,000 plus 500.
 - Speed adds up to 100. Orders of 90% or more in a row multiply the points, up to ×3.
-- An order below 50% is a miss. Three misses close the shop.
-- Orders get harder: more flavors and toppings, less time to look and to pour. Lookalike flavors (vanilla and banana, strawberry and cherry, pistachio and mint chip, chocolate and coffee) join at the fourth order.
+- Miss the mark three times and the shop closes. Customers want 40% at first, then 50% (order 4), 60% (7), 70% (11), 80% (15) and 90% (19 on).
+- Time follows the order: more details or a taller pour gets longer, but the pace quickens until order 16. Every fifth order is a breather. Lookalike flavors (vanilla and banana, strawberry and cherry, pistachio and mint chip, chocolate and coffee) join at the fourth order.
 
 The menu: 4 cones and cups, 8 flavors, 5 dry toppings, 3 sauces.
 
 All of this lives in `src/rules.js`.
 
-After each order the match counts up and the ice cream reacts: a sprinkle shower for 100%, a hop and a few sprinkles from 90%, a nod from 50%, and below that it slips off its cone and flops onto the counter. A tap skips to the ticket. With reduced motion switched on, only the light and sound change.
+After each order the match counts up and the ice cream reacts: a sprinkle shower for 100%, a hop and a few sprinkles from 90%, a nod for a pass, and on a miss it slips off its cone and flops onto the counter. A tap skips to the ticket. With reduced motion switched on, only the light and sound change.
 
 ## Work on it
 
@@ -30,6 +30,7 @@ After each order the match counts up and the ice cream reacts: a sprinkle shower
 npm install
 npm run build      # writes dist/index.html
 npm test           # rules
+node test/difficulty.mjs  # simulates how long different players last
 npm run test:play  # plays the built page in a browser (needs Playwright)
 ```
 
