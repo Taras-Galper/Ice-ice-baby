@@ -46,3 +46,7 @@ Add `#fps` to the address to see the frame rate. Everything is generated in code
 ## Online
 
 `npm run build` also writes `web/index.html`, the copy for https://taftaras.com/ice-ice-baby/ with link preview tags. Upload it with `web/preview.jpg` and `web/.htaccess`.
+
+## Film
+
+`film/film.mjs` films a 12 second square clip of the real game, frame by frame, with the game's own sounds. The orders are chosen, the taps are scripted and most steps run faster than real play (see `WARP`).
