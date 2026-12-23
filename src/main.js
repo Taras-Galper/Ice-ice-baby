@@ -32,8 +32,8 @@ function refresh() {
   const poured = s.pour === 'done', tray = poured ? 2 : s.holder ? 1 : 0
   if (s.phase === 'make') shop.serve(tray)
   TRAYS.forEach(([things], i) => things.forEach(x => { buttons[x.id].hidden = i !== tray }))
-  for (const f of FLAVORS) { const on = s.flavors.includes(f.id), b = buttons[f.id]; b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', s.pour !== 'none'); shop.spots[f.id].ring.visible = on && s.phase === 'make' }
-  for (const t of TOPPINGS) { const on = mine.toppings.includes(t.id), b = buttons[t.id]; b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', !poured); shop.spots[t.id].ring.visible = on && s.phase === 'make' }
+  for (const f of FLAVORS) { const on = s.flavors.includes(f.id), b = buttons[f.id]; b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', s.pour !== 'none'); shop.mark(f.id, on && s.phase === 'make') }
+  for (const t of TOPPINGS) { const on = mine.toppings.includes(t.id), b = buttons[t.id]; b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', !poured); shop.mark(t.id, on && s.phase === 'make') }
   const go = $('go'), ready = s.holder && s.flavors.length; go.classList.toggle('serve', poured); go.setAttribute('aria-disabled', !poured && !ready)
   go.lastElementChild.textContent = poured ? 'Serve it' : s.held ? 'Let go to stop' : 'Hold to pour'
   go.firstElementChild.style.transform = 'scaleX(0)'
@@ -207,11 +207,11 @@ let layout = ''
 function draw() {
   shop.draw()
   $('clock').firstElementChild.style.transform = `scaleX(${clamp(s.left)})`; $('clock').classList.toggle('low', s.phase === 'make' && s.left < 0.25)
-  $('bowls').classList.toggle('sliding', shop.trayAt !== shop.tray)
+  $('bowls').classList.toggle('sliding', !shop.settled)
   const key = [s.phase, s.phase === 'make' && shop.tray, shop.w, shop.h, shop.blend].join()
   if (s.phase === 'make' && key !== layout) for (const id in buttons) {
-    const { x, y, r } = shop.locate(id), b = buttons[id].style, d = Math.max(48, r * 2)
-    b.left = x + 'px'; b.top = y + 'px'; b.width = b.height = d + 'px'; b.setProperty('--drop', r * 0.62 + 'px')
+    const { x, y, r, drop } = shop.locate(id), b = buttons[id].style, d = Math.max(48, r * 2)
+    b.left = x + 'px'; b.top = y + 'px'; b.width = b.height = d + 'px'; b.setProperty('--drop', drop + 'px')
   }
   if (['reveal', 'judge', 'over'].includes(s.phase) && key !== layout) $('names').style.width = 2 * (shop.across(0.47) - shop.across(-0.47)) + 'px'
   layout = key

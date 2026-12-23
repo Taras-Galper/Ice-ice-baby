@@ -36,6 +36,7 @@ npm run test:play  # plays the built page in a browser (needs Playwright)
 
 - `src/sundae.js`: the cones and cup, the soft-serve rope and the toppings
 - `src/materials.js`: ice cream, sauce, waffle and marble surfaces
+- `src/station.js`: the topping station, seen from above
 - `src/shower.js`: the falling sprinkles
 - `src/scene.js`: the shop, lights and camera
 - `src/main.js`: the game loop and controls

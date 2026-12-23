@@ -156,4 +156,13 @@ export function marbleMaterial() {
   return new THREE.MeshPhysicalMaterial({ map, roughnessMap: data, roughness: 1, clearcoat: 0.6, clearcoatRoughness: 0.08, envMapIntensity: 0.75 })
 }
 
+/** Brushed sheet steel; the grain runs left to right. */
+export function steelMaterial() {
+  const { map, data } = canvasPair(512, 512, (u, v) => {
+    const grain = noise(u * 5, v * 420) * 0.6 + noise(u * 16 + 40, v * 512) * 0.4, wear = fbm(u * 3 + 2, v * 3 + 7, 3)
+    const c = 176 + grain * 26 + wear * 14; return [c, c * 0.992, c * 0.975, grain, 0.34 + grain * 0.16 + wear * 0.08]
+  })
+  for (const t of [map, data]) { t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.repeat.set(0.7, 0.7) }
+  return new THREE.MeshPhysicalMaterial({ map, bumpMap: data, bumpScale: 0.35, roughnessMap: data, roughness: 1, metalness: 0.85, envMapIntensity: 1.1 })
+}
 export const metal = (color, roughness) => new THREE.MeshPhysicalMaterial({ color, metalness: 1, roughness, envMapIntensity: 1.15 })

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { TOPPINGS } from './rules.js'
 import { iceMaterial, metal, paperMaterial, sauceMaterial, waferHeight, waferMaterial, waffleHeight, waffleMaterial } from './materials.js'
 import { clamp, fbm, lerp, noise, seeded, smooth } from './util.js'
@@ -183,33 +184,46 @@ export function holder(id) {
 export const FOOT = { waffle: LONG, dipped: LONG, wafer: WAFER, cup: CUP }
 const GRIP = { waffle: WIDE * (1 - 0.4 / LONG) + 0.018, dipped: WIDE * (1 - 0.4 / LONG) + 0.018, wafer: waferR(-0.4) + 0.016, cup: cupR(-0.4) + 0.016 }
 
-function nutGeometry() {
-  const g = new THREE.IcosahedronGeometry(0.026, 1), p = g.attributes.position
+/** A chopped nut: brown skin on the round side, pale flesh where the knife went through. */
+function choppedGeometry() {
+  let g = new THREE.IcosahedronGeometry(0.027, 3); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-5)
+  const p = g.attributes.position, c = [], skin = new THREE.Color('#8a4d24'), flesh = new THREE.Color('#efd3a2'), k = new THREE.Color()
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.72 + 0.6 * noise(x * 60 + 9, y * 60 + z * 47)
-    p.setXYZ(i, x * k * 1.25, Math.max(-0.012, y * k * 0.8), z * k)
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), w = 0.86 + 0.3 * noise(x * 55 + 9, y * 55 + z * 41 + 9)
+    let X = x * w * 1.35, Y = y * w * 0.85, Z = z * w; const cut = 0.007 + X * 0.18 + (noise(x * 160 + 5, z * 160 + 5) - 0.5) * 0.0035, side = 0.021 - Y * 0.3
+    const open = Y > cut || X > side; if (Y > cut) Y = cut; if (X > side) X = side
+    p.setXYZ(i, X, Y, Z); k.copy(open ? flesh : skin).multiplyScalar(0.88 + 0.24 * noise(x * 210 + 3, z * 210 + y * 160 + 3)); c.push(k.r, k.g, k.b)
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g
+}
+/** A broken bit of cookie: flat snapped faces, crumbly all over. */
+function crumbGeometry() {
+  let g = new THREE.IcosahedronGeometry(0.027, 2); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-5)
+  const p = g.attributes.position, v = new THREE.Vector3(), snaps = [[1, 0.2, 0.1, 0.016], [-0.5, 0.1, 0.9, 0.017], [-0.6, -0.3, -0.8, 0.018], [0.1, 1, 0.2, 0.012], [0, -1, 0.1, 0.012]].map(([x, y, z, d]) => ({ n: new THREE.Vector3(x, y, z).normalize(), d }))
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i)
+    for (const { n, d } of snaps) { const over = v.dot(n) - d; if (over > 0) v.addScaledVector(n, -over) }
+    v.multiplyScalar(0.84 + 0.36 * noise(v.x * 190 + 7, v.y * 190 + v.z * 150 + 7)); p.setXYZ(i, v.x * 1.15, v.y, v.z)
   }
   g.computeVertexNormals(); return g
 }
 const sprinkleGeometry = () => new THREE.CapsuleGeometry(0.0085, 0.042, 3, 7)
 const SPRINKLES = ['#e8344e', '#ffcb2e', '#3fae5a', '#2f8fe0', '#ff7fb2', '#fff4e4', '#f57c26'].map(c => new THREE.Color(c))
-const NUTS = ['#d9b27c', '#c99a5e', '#e6c795', '#8d5630', '#b98348'].map(c => new THREE.Color(c))
 const sprinkleMaterial = () => new THREE.MeshPhysicalMaterial({ roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2 })
-const nutMaterial = () => new THREE.MeshPhysicalMaterial({ roughness: 0.68, flatShading: true, sheen: 0.3 })
 
-const chipGeometry = () => lathe2([[0.0245, -0.008], [0.0265, 0], [0.024, 0.01], [0.0165, 0.019], [0.008, 0.026], [0.003, 0.033], [0, 0.034]], 14)
+const chipGeometry = () => lathe2([[0, -0.011], [0.021, -0.011], [0.0258, -0.007], [0.027, -0.001], [0.0245, 0.007], [0.018, 0.0145], [0.0105, 0.021], [0.0055, 0.028], [0.003, 0.035], [0, 0.037]], 20)
 const mallowGeometry = () => lathe2([[0, -0.024], [0.02, -0.024], [0.027, -0.017], [0.0285, 0], [0.027, 0.017], [0.02, 0.024], [0, 0.024]], 16)
 const lathe2 = (pts, n) => new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(12).map(p => new THREE.Vector2(Math.max(0, p.x), p.y)), n)
 const shades = list => list.map(c => new THREE.Color(c))
 
-/** Dry toppings. gap: least distance between pieces; lie: tipped over at random; heap: pieces in the bowl. */
+/** Dry toppings. gap, pack: least distance between pieces on the ice cream and in the station; lie: tipped over at random; lean, big: how far they tip and how large they are in the station. */
 let bits
 export const dry = () => bits ??= {
-  sprinkles: { geo: sprinkleGeometry(), mat: sprinkleMaterial(), colors: SPRINKLES, count: 210, gap: 0.026, rise: 0.005, size: [0.85, 0.3], lie: true, heap: 560, base: '#6b3a44' },
-  nuts: { geo: nutGeometry(), mat: nutMaterial(), colors: NUTS, count: 120, gap: 0.04, rise: 0.008, size: [0.65, 0.75], heap: 270, base: '#5c3a20' },
-  chips: { geo: chipGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.34, clearcoat: 0.35, clearcoatRoughness: 0.3 }), colors: shades(['#3b1a0d', '#44200f', '#34160b']), count: 95, gap: 0.052, rise: 0.004, size: [0.85, 0.3], heap: 330, base: '#241008' },
-  cookie: { geo: nutGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.92, flatShading: true }), colors: shades(['#17110f', '#1f1714', '#120d0b', '#261b16', '#1a1311', '#efe6d6']), count: 260, gap: 0.024, rise: 0.003, size: [0.28, 0.5], heap: 620, base: '#15100e' },
-  mallows: { geo: mallowGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.78, sheen: 0.6, sheenColor: new THREE.Color('#fff') }), colors: shades(['#fffaf3', '#fff6ec', '#fffdf9']), count: 48, gap: 0.075, rise: 0.012, size: [0.9, 0.3], lie: true, heap: 170, base: '#cfc4b4' },
+  sprinkles: { geo: sprinkleGeometry(), mat: sprinkleMaterial(), colors: SPRINKLES, count: 210, gap: 0.026, rise: 0.005, size: [0.85, 0.3], lie: true, pack: 0.027, base: '#6b3a44' },
+  nuts: { geo: choppedGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.55, vertexColors: true, clearcoat: 0.12, clearcoatRoughness: 0.5 }), colors: shades(['#ffffff', '#f3e6d6', '#fff3df', '#e6d2ba']), count: 120, gap: 0.04, rise: 0.008, size: [0.65, 0.75], pack: 0.046, base: '#5c3a20' },
+  chips: { geo: chipGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.34, clearcoat: 0.35, clearcoatRoughness: 0.3 }), colors: shades(['#3b1a0d', '#44200f', '#34160b']), count: 95, gap: 0.052, rise: 0.004, size: [0.85, 0.3], pack: 0.047, lean: 2.6, base: '#241008' },
+  cookie: { geo: crumbGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.92, flatShading: true }), colors: shades(['#17110f', '#1f1714', '#120d0b', '#261b16', '#1a1311', '#efe6d6']), count: 260, gap: 0.024, rise: 0.003, size: [0.28, 0.5], pack: 0.034, big: 1.75, lean: 3, base: '#15100e' },
+  mallows: { geo: mallowGeometry(), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.78, sheen: 0.6, sheenColor: new THREE.Color('#fff') }), colors: shades(['#fffaf3', '#fff6ec', '#fffdf9']), count: 48, gap: 0.075, rise: 0.012, size: [0.9, 0.3], lie: true, pack: 0.054, base: '#cfc4b4' },
 }
 export const SAUCES = TOPPINGS.filter(t => t.sauce)
 const PHASE = i => i * 2.3

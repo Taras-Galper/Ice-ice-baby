@@ -18,7 +18,7 @@ const tapNow = name => p.getByRole('button', { name, exact: true }).click({ forc
 const press = async () => { const r = await p.locator('#go').boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await p.mouse.down() }
 const ticket = async () => { for (let i = 0; i < 80 && (await state()).phase === 'reveal'; i++) await run(0.1); assert.match((await state()).phase, /judge|over/) }
 const serve = async () => { await tap('Serve it'); assert.equal((await state()).phase, 'reveal') }
-const names = await get(() => Object.fromEntries([...document.querySelectorAll('#bowls button')].map((b, i) => [Object.keys(scene3d.shop.spots)[i], b.textContent])))
+const names = await get(() => Object.fromEntries([...document.querySelectorAll('#bowls button')].map((b, i) => [[...Object.keys(scene3d.shop.spots), ...Object.keys(scene3d.shop.station.wells)][i], b.textContent])))
 const toMake = async () => { await run((await state()).order.look + 0.1); await run(0.8); assert.equal((await state()).phase, 'make'); await draw() }
 const copy = async o => {
   await tap(names[o.holder]); for (const f of o.flavors) await tap(names[f])
