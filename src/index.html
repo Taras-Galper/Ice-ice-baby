@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ice Ice Baby</title>
+<meta name="claude:search" content="A phone-first memory game in a realistic 3D ice cream shop. See a finished cone for a few seconds, then rebuild it from memory: pick flavors, hold to pour soft serve to the right height, add toppings and serve. The closer the match, the more points.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12201d">
+<style>/*CSS*/</style>
+</head>
+<body data-phase="title">
+<canvas id="gl" aria-hidden="true"></canvas>
+<main>
+  <header id="hud">
+    <div id="lives" role="img" aria-label="3 misses left"></div>
+    <div id="score"><b>0</b><span></span></div>
+    <button id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+  </header>
+  <div id="clock" aria-hidden="true"><i></i></div>
+  <p id="say" role="status"></p>
+  <div id="bowls"></div>
+  <div id="bar">
+    <button id="redo" aria-label="Start this cone over"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.6 10A7.5 7.5 0 1 1 4.8 14"/></svg></button>
+    <button id="go"><i></i><span>Hold to pour</span></button>
+  </div>
+  <div id="names" aria-hidden="true"><span>Yours</span><span>Ordered</span></div>
+  <section id="title">
+    <h1>Ice Ice Baby</h1>
+    <p>Look hard. It’s gone in four seconds.<br>Then make the same one.</p>
+    <button class="main" id="start">Open the shop</button>
+    <p id="best"></p>
+  </section>
+  <section id="ticket" aria-live="polite">
+    <div class="paper">
+      <h2></h2>
+      <dl></dl>
+      <button class="main" id="next">Next order</button>
+    </div>
+  </section>
+</main>
+<script>/*JS*/</script>
+</body>
+</html>
