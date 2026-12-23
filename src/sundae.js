@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { TOPPINGS } from './rules.js'
 import { iceMaterial, metal, paperMaterial, sauceMaterial, waferHeight, waferMaterial, waffleHeight, waffleMaterial } from './materials.js'
-import { clamp, lerp, noise, seeded, smooth } from './util.js'
+import { clamp, fbm, lerp, noise, seeded, smooth } from './util.js'
 
 // Cone rim sits at y = 0 in a sundae's own space.
 const LONG = 1.18, WIDE = 0.335, SLANT = Math.hypot(LONG, WIDE), SIN = WIDE / SLANT
@@ -20,6 +20,7 @@ export class Swirl {
     const g = this.geometry = new THREE.BufferGeometry(), n = ALONG * AROUND
     this.pos = new Float32Array(n * 3); this.info = new Float32Array(n * 3)
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
+    this.rest = new Float32Array(n * 3); g.setAttribute('aRest', new THREE.BufferAttribute(this.rest, 3).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('aI', new THREE.BufferAttribute(this.info, 3).setUsage(THREE.DynamicDrawUsage))
     const idx = []
@@ -67,8 +68,9 @@ export class Swirl {
         I[o] = Math.sin(an + 0.28 * Math.sin(f * 0.37) - 0.05); I[o + 1] = clamp((1 - hid * 0.95) * (0.62 + 0.38 * lobe)); I[o + 2] = groove * r
       }
     }
-    this.top = top
+    this.top = top; this.rest.set(P)
     const g = this.geometry
+    g.attributes.aRest.needsUpdate = true
     g.attributes.position.needsUpdate = g.attributes.aI.needsUpdate = true
     g.computeVertexNormals()
   }
@@ -89,6 +91,45 @@ const join = u => smooth(0, 0.015, u) * smooth(1, 0.985, u) // both edges of the
 const lip = (u, v) => v > 0.97 ? (noise(u * 26, 3) - 0.5) * 0.02 * join(u) + Math.sin(u * 12.566 + 1) * 0.006 : 0
 const seam = u => 0.016 * smooth(1, 0.94, u) * u // the sheet's outer edge overlaps where it was rolled
 const waver = (u, v) => (noise(u * 7, v * 5) - 0.5) * 0.008 * join(u)
+const FLOOR = -RIM, LET_GO = 0.72, FALL_G = 7, OVER = 1.75 // where the counter is; seconds until it slips; pull; how far it tips
+/**
+ * A failed ice cream: it sags forward, slips off the front of its cone and flops onto the marble.
+ * Returns bend(p), which moves any point of the standing ice cream to where it is at time t.
+ */
+function flopAt(t, top) {
+  const mid = 0.4 * top, edge = 0.3, low = FLOOR + 0.27
+  const endY = mid * Math.cos(OVER) + edge * Math.sin(OVER), hit = LET_GO + Math.sqrt((endY - low) / FALL_G), since = t - hit
+  const sag = smooth(0, 0.85, t), turn = OVER * smooth(0.45, hit, t), c = Math.cos(turn), s = Math.sin(turn), fall = clamp(t - LET_GO, 0, hit - LET_GO)
+  const splat = since > 0 ? 1 - Math.exp(-since * 11) : 0, melt = smooth(0.15, 3, since), jig = since > 0 ? 0.16 * Math.exp(-since * 5) * Math.sin(since * 21) : 0
+  const cy = Math.max(low, mid * c + edge * s - FALL_G * fall * fall) - 0.05 * melt, cz = edge + mid * s - edge * c + 0.35 * fall
+  const tall = lerp(1, 0.4, splat) * (1 - 0.35 * melt) * (1 + jig), wide = (1 + 0.34 * splat + 0.18 * melt) * (1 - jig * 0.4)
+  return {
+    hit, since, turn, melt, x: 0, z: cz,
+    bend(p) {
+      const up = clamp(p.y / top, 0, 1.1), grow = 1 + 0.15 * sag * (1 - up), droop = sag * up * up
+      const x = p.x * grow, y = p.y * (1 - 0.2 * sag) - 0.12 * droop - mid, z = p.z * grow + 0.34 * droop
+      const ry = y * c - z * s, rz = y * s + z * c
+      let h = cy - FLOOR + ry * (since > 0 ? tall : 1), out = wide
+      if (h < 0.03) { out += Math.min(0.5, (0.03 - h) * 0.9) * (0.4 + splat); h = 0.012 + 0.018 * Math.exp((h - 0.03) * 9) }
+      if (splat) out *= 1 + 0.34 * splat * (noise(Math.atan2(rz, x) * 2.2 + 9, 4) - 0.45) * clamp(1 - h * 1.5)
+      return p.set(x * out, FLOOR + h, cz + rz * out)
+    },
+  }
+}
+function puddleGeometry() {
+  const A = 96, V = 18, pos = [], info = [], idx = []
+  for (let i = 0; i <= V; i++) for (let j = 0; j <= A; j++) {
+    const d = i / V, a = j / A * 6.283185, x = Math.cos(a), z = Math.sin(a), R = 0.4 + 0.3 * (fbm(x * 1.6 + 5, z * 1.6 + 5, 3) - 0.45) + 0.1 * (noise(x * 4 + 9, z * 4 + 9) - 0.5)
+    pos.push(x * R * d, 0.02 * Math.sqrt(Math.max(0, 1 - d ** 5)), z * R * d); info.push(fbm(x * d * 3 + 8, z * d * 3 + 2, 3) * 4 - 1.9, 1, 0)
+  }
+  for (let i = 0; i < V; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; idx.push(a, a + 1, b, a + 1, b + 1, b) }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aRest', g.attributes.position); g.setAttribute('aI', new THREE.Float32BufferAttribute(info, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
+}
+const DROPS = 18
+function dropGeometry() {
+  const g = new THREE.SphereGeometry(0.03, 14, 10), n = g.attributes.position.count
+  g.setAttribute('aRest', g.attributes.position); g.setAttribute('aI', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [-1, 0.95, 0][i % 3]), 3)); return g
+}
 function coneGeometry() {
   const V = 96
   return gridGeometry(V + 14, 176, (i, u) => {
@@ -209,7 +250,8 @@ export class Sundae {
     this.holder = id; for (const k in this.holders) { this.holders[k].visible = k === id; this.rings[k].visible = k === (id ?? 'waffle') }
   }
   clear() {
-    this.hold(null)
+    this.hold(null); this.flopping = null; this.root.position.y = 0; this.root.rotation.x = 0
+    if (this.puddle) this.puddle.visible = this.drops.visible = false
     this.flavors = []; this.toppings = []; this.height = 0; this.tip = 0; this.time = {}
     for (const m of [this.ice, ...Object.values(this.sauces), ...Object.values(this.bits)]) m.visible = false
   }
@@ -249,6 +291,7 @@ export class Sundae {
   }
   /** Advance falling toppings. Returns whether anything moved. */
   step(dt) {
+    if (this.flopping) return this.flopStep(dt)
     let moved = false
     // sauce first: the others ride on it
     for (const id of [...this.toppings].sort((a, b) => !!this.sauces[b] - !!this.sauces[a])) {
@@ -266,6 +309,47 @@ export class Sundae {
       this.bits[id].instanceMatrix.needsUpdate = true
     }
     return moved
+  }
+  /** Slip off the cone and flop. step() plays it. */
+  flop() {
+    if (!this.ice.visible || this.flopping) return
+    this.step(3) // whatever was still falling has landed
+    if (!this.puddle) {
+      const wet = iceMaterial(); wet.roughness = 0.28; wet.clearcoat = 0.8; wet.clearcoatRoughness = 0.12; wet.side = THREE.FrontSide
+      this.puddle = new THREE.Mesh(puddleGeometry(), wet); this.drops = new THREE.InstancedMesh(dropGeometry(), wet, DROPS); this.drops.frustumCulled = false
+      this.puddle.receiveShadow = this.drops.castShadow = this.drops.receiveShadow = true; this.top.add(this.puddle, this.drops)
+    }
+    this.puddle.material.userData.set(this.flavors); this.flopping = { t: 0, top: this.swirl.top }
+  }
+  flopStep(dt) {
+    const F = this.flopping; if (F.t > 4.3) return false
+    F.t += dt
+    const { t, top } = F, f = flopAt(t, top), R = this.swirl.rest, P = this.swirl.pos, v = new THREE.Vector3()
+    for (let i = 0; i < R.length; i += 3) { f.bend(v.set(R[i], R[i + 1], R[i + 2])); P[i] = v.x; P[i + 1] = v.y; P[i + 2] = v.z }
+    this.swirl.geometry.attributes.position.needsUpdate = true; this.swirl.geometry.computeVertexNormals()
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), f.turn), one = new THREE.Vector3(), rnd = seeded(this.seed)
+    for (const id of this.toppings) if (this.bits[id]) {
+      this.bits[id].userData.spots.forEach((s, i) => {
+        f.bend(v.copy(s.at)); const loose = rnd(), way = rnd() * 6.283, far = rnd()
+        if (loose < 0.4 && f.since > 0) { // some are knocked off and skitter over the counter
+          const go = 1 - Math.exp(-f.since * 4), r = (0.25 + 0.4 * far) * go, hop = Math.max(0, Math.sin(Math.min(1, f.since / 0.4) * Math.PI)) * 0.3 * far
+          v.x = lerp(v.x, Math.cos(way) * (0.3 + r), go); v.z = lerp(v.z, f.z + Math.sin(way) * (0.3 + r), go); v.y = lerp(v.y, FLOOR + 0.014, go) + hop
+        } else v.y += 0.012
+        this.bits[id].setMatrixAt(i, m.compose(v, q.copy(tip).multiply(s.q), one.setScalar(s.s)))
+      })
+      this.bits[id].instanceMatrix.needsUpdate = true
+    }
+    const wet = f.since > 0; this.puddle.visible = this.drops.visible = wet
+    if (wet) {
+      this.puddle.position.set(0, FLOOR + 0.001, f.z); this.puddle.scale.set(0.75 + 0.55 * (1 - Math.exp(-f.since * 5)) + 0.25 * f.melt, 1, 0.75 + 0.45 * (1 - Math.exp(-f.since * 5)) + 0.25 * f.melt)
+      for (let i = 0; i < DROPS; i++) {
+        const a = i / DROPS * 6.283 + rnd() * 0.5, land = 0.22 + rnd() * 0.22, k = Math.min(1, f.since / land), r = 0.3 + (0.3 + 0.42 * rnd()) * k, big = 0.35 + rnd() * 0.75, flat = k < 1 ? 1 : 0.35
+        m.compose(v.set(Math.cos(a) * r, FLOOR + 0.004 + Math.sin(k * Math.PI) * 0.34 * land * 2, f.z + Math.sin(a) * r), q.identity(), one.set(big * (2 - flat) * 0.8, big * flat, big * (2 - flat) * 0.8)); this.drops.setMatrixAt(i, m)
+      }
+      this.drops.instanceMatrix.needsUpdate = true
+    }
+    if (wet && !F.hit) { F.hit = true; this.onSplat?.() }
+    return true
   }
   show(spec) {
     this.clear(); this.hold(spec.holder); this.pour(spec.flavors, spec.height, 1)

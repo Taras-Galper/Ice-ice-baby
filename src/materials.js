@@ -14,7 +14,7 @@ vec3 bumpBy(vec3 n, vec3 p, float h){ // tilt the normal by the screen-space slo
  vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2); vec3 t=abs(d)*n-g; float l=length(t); return l>1e-12?t/l:n; }
 `
 
-/** Soft-serve. Geometry carries aI = (flavor side, openness to light, groove depth). */
+/** Soft-serve. Geometry carries aI = (flavor side, openness to light, groove depth) and aRest, its shape before any flop. */
 export function iceMaterial(ids = ['vanilla']) {
   const m = new THREE.MeshPhysicalMaterial({ color: '#fff', roughness: 0.5, clearcoat: 0.28, clearcoatRoughness: 0.32, envMapIntensity: 0.85, side: THREE.DoubleSide })
   const u = m.userData.u = {
@@ -29,8 +29,8 @@ export function iceMaterial(ids = ['vanilla']) {
   m.userData.set(ids)
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aI; varying vec3 vI; varying vec3 vO;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvI=aI; vO=position;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aI, aRest; varying vec3 vI; varying vec3 vO;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvI=aI; vO=aRest;')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vI; varying vec3 vO; uniform vec3 uA,uB,uFA,uFB; uniform vec2 uFl; uniform float uTwist,uClip;${GLSL_NOISE}`)
       .replace('#include <color_fragment>', `
@@ -62,12 +62,12 @@ export function sauceMaterial(color, phase, lift) {
 float sauceEdge(vec3 p){ float a=atan(p.z,p.x)+uPhase;
  float l=.5+.1*sin(a*3.+1.1)+.11*sin(a*5.+4.)+.13*sin(a*9.+.6)+.05*sin(a*14.);
  return p.y-(uTop-uFlow*max(.3,l)*uTall*1.08); }`
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 aI;${mask}`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 aI, aRest;${mask}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
- vI=aI; vO=position; float e=sauceEdge(position);
+ vI=aI; vO=aRest; float e=sauceEdge(aRest);
  vec4 at=modelViewMatrix*vec4(position,1.); // thin out where the surface turns away, or far-side drips peek past the outline
  float toward=smoothstep(-.05,.45,dot(normalize(normalMatrix*normal),normalize(-at.xyz)));
- transformed+=normal*toward*(.013*sqrt(clamp(e/.05,0.,1.))+aI.z*.75*clamp(e/.06,0.,1.)+.0015+uLift*step(0.,e))*clamp((uTop-position.y)/.05,.05,1.);`)
+ transformed+=normal*toward*(.013*sqrt(clamp(e/.05,0.,1.))+aI.z*.75*clamp(e/.06,0.,1.)+.0015+uLift*step(0.,e))*clamp((uTop-aRest.y)/.05,.05,1.);`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${mask}${GLSL_NOISE}`)
       .replace('#include <color_fragment>', ' float e=sauceEdge(vO)+(n3(vO*22.)-.5)*.03; float edge=clamp(e/max(fwidth(e),1e-4)+.5,0.,1.); if(edge<=0.||uFlow<=0.) discard; diffuseColor.a=edge;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

@@ -4,12 +4,14 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { FLAVORS, HOLDERS, TOPPINGS } from './rules.js'
 import { iceMaterial, marbleMaterial, metal } from './materials.js'
 import { FOOT, RIM, SPOUT, Sundae, dry, holder } from './sundae.js'
+import { Shower } from './shower.js'
 import { clamp, fbm, lerp, noise, seeded, smooth } from './util.js'
 
 // Where the camera looks: centre, size that must fit, tilt in degrees, pixels kept free below for controls
 const VIEWS = {
   show: { y: 1.42, z: 0, w: 1.35, h: 2.95, tilt: 9, pad: 0 },
   make: { y: 1.31, z: 0.45, w: 1.98, h: 3.66, tilt: 25, pad: 100 },
+  reveal: { y: 1.16, z: 0.3, w: 2.05, h: 3.15, tilt: 16, pad: 130 },
   judge: { y: 1.74, z: 0, w: 2.0, h: 2.35, tilt: 9, pad: 366 },
 }
 const FOV = 26
@@ -25,7 +27,7 @@ export class Shop {
     this.light(); this.wall(); this.counter(); this.machine(); this.ingredients(); this.serve(-1, true); this.blurry()
     this.order = new Sundae(11); this.mine = new Sundae(29)
     this.scene.add(this.order.root, this.mine.root)
-    this.mine.root.visible = false
+    this.mine.root.visible = false; this.shower = new Shower(this.scene)
     this.dirty()
   }
   dirty() { this.renderer.shadowMap.needsUpdate = true }
@@ -44,7 +46,7 @@ export class Shop {
     const key = new THREE.SpotLight('#fff6ea', 58, 14, 0.42, 0.7, 2); key.position.set(-2.7, 4.6, 3.9); key.target.position.set(0, 0.9, 0.2)
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.012; key.shadow.camera.near = 2; key.shadow.camera.far = 10
     const rim = new THREE.DirectionalLight('#ffb673', 1.5); rim.position.set(3, 2.6, -1.8)
-    this.scene.add(key, key.target, rim)
+    this.scene.add(key, key.target, rim); this.rim = rim; this.mood = this.moodTo = 0; this.sweep = 9
   }
 
   wall() {
@@ -160,9 +162,11 @@ export class Shop {
       pos.push(x * r, y, z * r); info.push(-1, clamp(0.92 + (y - around) * 14, 0.45, 1) * smooth(1.04, 0.86, d) , 0)
     }
     for (let i = 0; i < V; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; idx.push(a, a + 1, b, a + 1, b + 1, b) }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aI', new THREE.Float32BufferAttribute(info, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aRest', g.attributes.position); g.setAttribute('aI', new THREE.Float32BufferAttribute(info, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
   }
 
+  /** 0: open for business. 0.35: a miss. 1 to 3: the shop's lights going out, down to one lamp. */
+  dim(level, cut = false) { this.moodTo = level; if (cut) { this.mood = level; this.sweep = 9 } }
   /** Bring a tray to the front: 0 cones, 1 flavors, 2 toppings; -1 and 3 clear the counter. */
   serve(i, cut = false) { this.tray = i; if (cut) this.trayAt = i; this.slide() }
   slide() { this.trays.forEach((g, i) => { g.position.x = (i - this.trayAt) * 5.4; g.visible = Math.abs(i - this.trayAt) < 0.98 }) }
@@ -184,7 +188,11 @@ export class Shop {
       this.trayAt = Math.abs(gap) <= by ? this.tray : this.trayAt + Math.sign(gap) * by; this.slide(); this.dirty()
     }
     this.arm.rotation.x += (this.lever * 0.75 - this.arm.rotation.x) * Math.min(1, dt * 14)
-    const a = this.order.step(dt), b = this.mine.step(dt); if (a || b) this.dirty()
+    const a = this.order.step(dt), b = this.mine.step(dt), c = this.shower.step(dt); if (a || b || c) this.dirty()
+    this.mood += (this.moodTo - this.mood) * Math.min(1, dt * 12); this.sweep += dt
+    const k = this.mood, s = this.scene, glow = this.sweep < 1.6 ? Math.sin(this.sweep / 1.6 * Math.PI) : 0
+    s.backgroundIntensity = lerp(1, 0.07, clamp(k)); s.environmentIntensity = 0.62 * lerp(1, 0.2, clamp(k / 2)); this.renderer.toneMappingExposure = 1.02 * lerp(1, 0.78, clamp(k / 3))
+    this.rim.intensity = 1.5 * lerp(1, 0.1, clamp(k - 1)) + glow * 5; this.rim.position.set(glow || this.sweep < 1.6 ? 3 - this.sweep * 3.75 : 3, 2.6, this.sweep < 1.6 ? -1.8 + glow * 3 : -1.8)
   }
   aim() {
     const v = this.now, c = this.camera, half = Math.tan(FOV / 2 * Math.PI / 180), tilt = v.tilt * Math.PI / 180, free = Math.max(200, this.h - v.pad)

@@ -1,7 +1,7 @@
 import { FLAVORS, HOLDERS, LIVES, MAX_FLAVORS, PASS, TOPPINGS, makeOrder, match, points } from './rules.js'
 import { Shop } from './scene.js'
 import { play, pouring, setSound, wake } from './sound.js'
-import { clamp, smooth } from './util.js'
+import { clamp, lerp, smooth } from './util.js'
 
 const $ = id => document.getElementById(id), body = document.body, calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const shop = new Shop($('gl')), { order: theirs, mine } = shop
@@ -42,7 +42,7 @@ function refresh() {
 }
 
 function newOrder() {
-  s.n++; s.order = makeOrder(s.n); s.tick = 0; empty()
+  s.n++; s.order = makeOrder(s.n); s.tick = s.lamps = 0; s.record = false; empty(); shop.shower.clear(); shop.dim(0, true)
   shop.serve(-1, true); theirs.show(s.order); theirs.root.visible = true; theirs.root.position.x = 0; mine.root.visible = false; shop.dirty()
   shop.look('show'); phase('show'); say('Remember this one'); refresh()
 }
@@ -85,10 +85,10 @@ function serve(late = false) {
   if (made.height && s.tip < 1) { mine.pour(s.flavors, s.p, 1); s.tip = 1 } else if (!made.height) { mine.clear(); mine.hold(s.holder) }
   const r = match(s.order, made); s.streak = r.percent >= 90 ? s.streak + 1 : 0
   const pts = points(r.percent, late ? 0 : clamp(s.left), s.streak), miss = r.percent < PASS
-  s.score += pts.total; if (miss) s.lives--
-  s.last = { ...r, points: pts, made }
+  const best = saved.get(); s.score += pts.total; if (miss) s.lives--
+  s.last = { ...r, points: pts, made, miss }
   const words = r.percent === 100 ? 'Perfect match' : r.percent >= 90 ? 'So close to perfect' : r.percent >= 70 ? 'They’ll take it' : miss ? (late && !made.height ? 'Too slow, they left' : 'Not what they ordered') : 'Close enough'
-  $('ticket').querySelector('h2').innerHTML = `<b>${r.percent}%</b><span>${words}</span>`
+  $('ticket').querySelector('h2').innerHTML = `<b>${r.percent}%</b><span${r.percent === 100 ? ' class="stamp"' : ''}>${words}</span>`
   const off = Math.abs(r.off), way = r.off > 0 ? 'tall' : 'short'
   const rows = [
     ['Cone', r.parts.holder ? nameOf[s.order.holder] : `Wanted ${nameOf[s.order.holder].toLowerCase()}`, r.parts.holder === 1],
@@ -101,17 +101,65 @@ function serve(late = false) {
   rows.push(`<div class="sum"><dt>Points</dt><dd>+${pts.total.toLocaleString('en')}</dd></div>`)
   const over = s.lives <= 0
   if (over) {
-    const best = saved.get(), record = s.score > best; if (record) saved.set(s.score)
+    const record = s.record = s.score > best; if (record) saved.set(s.score)
     rows.push(`<div class="sum"><dt>Shop closed</dt><dd>${s.score.toLocaleString('en')} total${record ? ', your best' : ''}</dd></div>`)
   }
   $('ticket').querySelector('dl').innerHTML = rows.join('')
   $('next').textContent = over ? 'Open again' : 'Next order'
-  play.bell(); miss ? play.bad() : play.good()
-  $('score').lastElementChild.textContent = s.streak > 1 ? `×${pts.times}` : ''
-  phase(over ? 'over' : 'judge'); hud(); refresh(); shop.serve(3, true); shop.look('judge')
+  play.bell(); s.act = null; s.beat = 0; s.count = -1; $('verdict').textContent = '0%'; $('verdict').classList.remove('dark')
+  phase('reveal'); refresh(); shop.serve(3, true); shop.look('reveal')
   theirs.root.visible = mine.root.visible = true; theirs.root.position.x = OFF; mine.root.position.x = 0; shop.dirty()
+}
+
+// The reveal: both cones side by side, the match counts up, then the ice cream itself reacts.
+const COUNTED = 1.5, PAUSE = 0.35 // the match is known; a moment to compare before anything flops
+const topOf = c => c.ice.visible ? c.swirl.top : 0.02
+function react() {
+  const { percent, miss, made } = s.last, cones = [{ x: -0.47, top: topOf(mine) }, { x: 0.47, top: topOf(theirs) }]
+  $('verdict').textContent = percent + '%'; hud(); $('score').lastElementChild.textContent = s.streak > 1 ? `×${s.last.points.times}` : ''
+  s.act = percent === 100 ? 'perfect' : percent >= 90 ? 'great' : miss ? (made.height ? 'flop' : 'empty') : 'fine'
+  s.ends = COUNTED + ({ perfect: 2.3, great: 1.5, fine: 0.8, flop: 2.15, empty: 1 })[s.act] + (s.lives <= 0 ? 1.4 : 0)
+  if (s.act === 'perfect') { const n = 260 + 40 * s.streak; play.flourish(); if (!calm) { shop.shower.start(n, cones); shop.sweep = 0; play.rain(n) } }
+  else if (s.act === 'great') { const n = 50 + 45 * s.streak; play.chime(); if (!calm) { shop.shower.start(n, cones, 0.6); play.rain(n) } }
+  else if (s.act === 'fine') play.tap()
+  else shop.dim(0.35)
+  if (s.act === 'empty' || (s.act === 'flop' && calm)) play.bad() // otherwise the splat says it
+}
+mine.onSplat = () => { play.splat(); play.bad(); navigator.vibrate?.(35) }
+function reveal() {
+  const t = s.t - COUNTED, k = smooth(0.4, 1, s.t / COUNTED) // the last few points come slowest
+  if (t < 0) {
+    const n = Math.round(s.last.percent * (1 - (1 - k) ** 2)); if (n !== s.count) { if (Math.floor(n / 6) !== Math.floor(s.count / 6) && n) play.count(n / 100); s.count = n; $('verdict').textContent = n + '%' }
+    return
+  }
+  if (!s.act) react()
+  const hop = (at, len, high) => { const x = (t - at) / len; return x > 0 && x < 1 ? Math.sin(x * Math.PI) * high : 0 }
+  if (!calm) {
+    if (s.act === 'perfect' || s.act === 'great') { mine.root.position.y = hop(0, 0.34, 0.16) + hop(0.38, 0.26, 0.07); if (s.act === 'perfect') theirs.root.position.y = hop(0.16, 0.34, 0.13) + hop(0.54, 0.26, 0.05); shop.dirty() }
+    if (s.act === 'fine') { mine.root.rotation.x = hop(0, 0.3, 0.09) + hop(0.34, 0.26, 0.05); shop.dirty() }
+    if (s.act === 'empty') { mine.root.rotation.z = t < 0.8 ? Math.sin(t * 24) * 0.05 * (1 - t / 0.8) : 0; shop.dirty() }
+    if (s.act === 'flop' && t > PAUSE && s.beat === 0) { s.beat = 1; mine.flop(); play.slip() }
+  }
+  if (s.lives <= 0) { // closing: the lights go out one at a time
+    const out = clamp(Math.floor((t - (s.ends - COUNTED - 1.4)) / 0.4) + 1, 0, 3); if (out && out !== s.lamps) { s.lamps = out; shop.dim(out); $('verdict').classList.add('dark'); play.click() }
+  }
+  if (s.t >= s.ends) ticket()
+}
+function ticket() {
+  mine.root.position.y = theirs.root.position.y = 0; mine.root.rotation.x = mine.root.rotation.z = 0; shop.dirty()
+  const over = s.lives <= 0
+  if (over) shop.dim(3); if (over && s.record && !calm) { shop.shower.start(280, [{ x: -0.47, top: mine.flopping ? 0.02 : topOf(mine) }, { x: 0.47, top: topOf(theirs) }]); play.flourish() }
+  phase(over ? 'over' : 'judge'); shop.look('judge')
   if (!shop.still) $('next').focus({ preventScroll: true, focusVisible: false })
 }
+function skip() { // straight to the ticket, with everything where it would have ended up
+  if (s.phase !== 'reveal' || s.t < 0.3) return
+  mine.root.position.x = -0.47; theirs.root.position.x = 0.47
+  if (!s.act) react()
+  if (s.act === 'flop' && !calm) { mine.flop(); if (mine.flopping.t < 1.6) mine.step(1.6 - mine.flopping.t) }
+  ticket()
+}
+addEventListener('pointerdown', e => { if (!e.target.closest?.('#sound')) skip() }); addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && s.phase === 'reveal') { e.preventDefault(); skip() } })
 function begin() {
   wake(); Object.assign(s, { n: 0, score: 0, lives: LIVES, streak: 0, shown: 0 }); $('score').firstElementChild.textContent = 0; $('score').lastElementChild.textContent = ''
   hud(); newOrder()
@@ -145,12 +193,15 @@ function step(dt) {
     else if (s.pour === 'fill') { s.p = Math.min(1, s.p + dt / FILL); mine.pour(s.flavors, s.p, 0); shop.dirty(); if (s.p >= 1) release() }
     else if (s.pour === 'close') { s.tip = Math.min(1, s.tip + dt / CLOSE); mine.pour(s.flavors, s.p, ease(s.tip)); shop.dirty(); if (s.tip >= 1) { s.pour = 'done'; refresh() } }
     if (s.left <= 0) serve(true)
-  } else if (s.phase === 'judge' || s.phase === 'over') {
+  } else if (s.phase === 'reveal') {
     const t = ease(s.t / SLIDE), x = 0.47; if (mine.root.position.x !== -x) { mine.root.position.x = t >= 1 ? -x : -x * t; theirs.root.position.x = OFF + (x - OFF) * t; shop.dirty() }
-  } else theirs.root.rotation.y = calm ? 0 : Math.sin(shop.time * 0.35) * 0.5, calm || shop.dirty()
+    reveal()
+  } else if (s.phase === 'title') theirs.root.rotation.y = calm ? 0 : Math.sin(shop.time * 0.35) * 0.5, calm || shop.dirty()
   if (s.phase !== 'title') theirs.root.rotation.y = 0
-  if (s.shown !== s.score) { s.shown = Math.min(s.score, s.shown + Math.max(1, Math.ceil((s.score - s.shown) * Math.min(1, dt * 7)))); $('score').firstElementChild.textContent = s.shown.toLocaleString('en') }
-  shop.step(dt)
+  if (s.shown !== s.score && !(s.phase === 'reveal' && !s.act)) { // no spoilers
+    s.shown = Math.min(s.score, s.shown + Math.max(1, Math.ceil((s.score - s.shown) * Math.min(1, dt * 7)))); $('score').firstElementChild.textContent = s.shown.toLocaleString('en') }
+  // a perfect match hangs in the air for a moment
+  shop.step(s.phase === 'reveal' && s.act === 'perfect' ? dt * lerp(0.4, 1, smooth(0.3, 1.1, s.t - COUNTED)) : dt)
 }
 let layout = ''
 function draw() {
@@ -162,7 +213,7 @@ function draw() {
     const { x, y, r } = shop.locate(id), b = buttons[id].style, d = Math.max(48, r * 2)
     b.left = x + 'px'; b.top = y + 'px'; b.width = b.height = d + 'px'; b.setProperty('--drop', r * 0.62 + 'px')
   }
-  if ((s.phase === 'judge' || s.phase === 'over') && key !== layout) $('names').style.width = 2 * (shop.across(0.47) - shop.across(-0.47)) + 'px'
+  if (['reveal', 'judge', 'over'].includes(s.phase) && key !== layout) $('names').style.width = 2 * (shop.across(0.47) - shop.across(-0.47)) + 'px'
   layout = key
 }
 

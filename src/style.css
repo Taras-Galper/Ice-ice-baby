@@ -59,6 +59,10 @@ h1{font-size:clamp(46px,14vw,60px);line-height:1;letter-spacing:-.035em;font-wei
  --z:radial-gradient(circle at 6px 0,#0000 5px,#000 5.5px);mask:var(--z) 0 0/12px 8px repeat-x,linear-gradient(#000 0 0) 0 7px/100% 100% no-repeat;-webkit-mask:var(--z) 0 0/12px 8px repeat-x,linear-gradient(#000 0 0) 0 7px/100% 100% no-repeat;animation:rise .35s cubic-bezier(.2,.9,.3,1)}
 @keyframes rise{from{translate:0 60%;opacity:0}}
 h2{display:flex;align-items:baseline;gap:10px;font-size:19px;line-height:1.15;font-weight:600}
+#verdict{position:absolute;inset:auto 0 calc(env(safe-area-inset-bottom) + 26px);text-align:center;font-size:104px;line-height:1;font-weight:700;letter-spacing:-.05em;font-variant-numeric:tabular-nums;color:var(--type);text-shadow:0 0 24px #fff8;pointer-events:none}
+#verdict.dark{color:var(--ink);text-shadow:none}
+h2 .stamp{margin-left:auto;align-self:center;padding:6px 10px 5px;border:3px solid;border-radius:6px;color:#b3261a;font-weight:700;rotate:-7deg;animation:stamp .3s .3s cubic-bezier(.3,0,.6,1) both}
+@keyframes stamp{from{scale:2.4;opacity:0}}
 h2 b{font-size:58px;line-height:.9;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 dl{margin:12px 0 16px;font-size:16px}
 dl div{display:flex;justify-content:space-between;gap:16px;padding:5px 0;border-top:1px dashed #2a1d1440}
@@ -67,7 +71,7 @@ dd.bad{color:#a8281a}
 dl .sum{border-top:2px solid var(--type);margin-top:3px;font-size:19px;font-weight:700}
 
 /* what each moment of the game shows */
-body:not([data-phase=title]) #title,body:not([data-phase=judge]):not([data-phase=over]) :is(#ticket,#names),
-body:not([data-phase=make]) :is(#bar,#bowls),body[data-phase=title] :is(#hud,#clock,#say),body:is([data-phase=judge],[data-phase=over]) :is(#clock,#say){display:none}
+body:not([data-phase=title]) #title,body:not([data-phase=judge]):not([data-phase=over]) #ticket,body:not([data-phase=reveal]):not([data-phase=judge]):not([data-phase=over]) #names,body:not([data-phase=reveal]) #verdict,
+body:not([data-phase=make]) :is(#bar,#bowls),body[data-phase=title] :is(#hud,#clock,#say),body:is([data-phase=reveal],[data-phase=judge],[data-phase=over]) :is(#clock,#say){display:none}
 @media(max-height:760px){#bowls span{font-size:13px;padding:3px 5px}#names{top:calc(env(safe-area-inset-top) + 50px)}h2 b{font-size:46px}.paper{padding:16px 18px 14px}dl{margin:8px 0 12px;font-size:15px}#go,.main{height:56px}}
-@media(prefers-reduced-motion:reduce){.paper{animation:none}}
+@media(prefers-reduced-motion:reduce){.paper,h2 .stamp{animation:none}}

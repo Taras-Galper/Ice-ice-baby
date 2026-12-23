@@ -22,6 +22,8 @@ The menu: 4 cones and cups, 8 flavors, 5 dry toppings, 3 sauces.
 
 All of this lives in `src/rules.js`.
 
+After each order the match counts up and the ice cream reacts: a sprinkle shower for 100%, a hop and a few sprinkles from 90%, a nod from 50%, and below that it slips off its cone and flops onto the counter. A tap skips to the ticket. With reduced motion switched on, only the light and sound change.
+
 ## Work on it
 
 ```bash
@@ -33,6 +35,7 @@ npm run test:play  # plays the built page in a browser (needs Playwright)
 
 - `src/sundae.js`: the cones and cup, the soft-serve rope and the toppings
 - `src/materials.js`: ice cream, sauce, waffle and marble surfaces
+- `src/shower.js`: the falling sprinkles
 - `src/scene.js`: the shop, lights and camera
 - `src/main.js`: the game loop and controls
 
